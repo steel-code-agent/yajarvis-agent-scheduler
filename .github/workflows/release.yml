@@ -1,0 +1,31 @@
+name: Test and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
+      - run: lua5.4 test.lua
+      - run: jq -e '.kind == "lua" and .api == 1 and .id == "agent-scheduler" and .main == "main.lua"' plugin.json
+  release:
+    needs: test
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -r .version plugin.json)"
+          zip -j jarvis-plugin.zip plugin.json main.lua
+          gh release create "$GITHUB_REF_NAME" jarvis-plugin.zip --verify-tag --title "Планировщик агента $GITHUB_REF_NAME" --notes "Установите jarvis-plugin.zip в панели YaJarvis. Требуется ядро от 0.11.9. Каждый запуск задания обращается к выбранной модели и может расходовать токены."

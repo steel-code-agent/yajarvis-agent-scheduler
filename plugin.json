@@ -1,0 +1,18 @@
+{
+  "id": "agent-scheduler",
+  "name": "Планировщик агента",
+  "version": "1.0.0",
+  "description": "Разовые и повторяющиеся задания активному ассистенту с озвучиванием ответа. Каждый запуск может расходовать токены.",
+  "kind": "lua",
+  "main": "main.lua",
+  "api": 1,
+  "category": "productivity",
+  "permissions": [
+    "tools",
+    "storage",
+    "timers",
+    "ask",
+    "dialog"
+  ],
+  "min_core": "0.11.9"
+}
