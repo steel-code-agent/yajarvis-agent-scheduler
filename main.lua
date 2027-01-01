@@ -24,7 +24,7 @@ local function stamp(ms)
   return string.format("%04d-%02d-%02d %02d:%02d:%02d",d.year,d.month,d.day,d.hour,d.min,d.sec)
 end
 local function describe(j)
-  return {id=j.id,name=j.name,state=j.state,next_local=j.state=="active" and stamp(j.due) or nil,
+  return {id=j.id,name=j.name,job_kind=j.job_kind or "content",state=j.state,next_local=j.state=="active" and stamp(j.due) or nil,
     interval_minutes=j.every,at=j.at,weekdays=j.days,remaining=j.left,spoken=j.speak,
     last_local=stamp(j.last),last_result=j.result,runs=j.runs}
 end
@@ -33,6 +33,8 @@ local function create(a)
   local db=read()
   if type(a.name)~="string" or not a.name:match("%S") or #a.name>140 or type(a.prompt)~="string"
      or not a.prompt:match("%S") or #a.prompt>2400 then return "Нужны короткое название и инструкция." end
+  local kind=a.job_kind or "content"
+  if kind~="content" and kind~="lookup" and kind~="action" then return "Уточни тип задания." end
   local count=0
   for _,j in pairs(db.items) do
     if jarvis.norm(a.name)==jarvis.norm(j.name) and j.state~="done" then
@@ -42,7 +44,7 @@ local function create(a)
   end
   if count>=32 then return "Достигнут лимит 32 задач. Удали ненужные через agent_job_manage." end
   db.seq=db.seq+1
-  local j={id="j"..db.seq,name=a.name,prompt=a.prompt,state="active",runs=0,speak=a.speak~=false}
+  local j={id="j"..db.seq,name=a.name,prompt=a.prompt,job_kind=kind,state="active",runs=0,speak=a.speak~=false}
   if a.count~=nil and not valid(a.count,1,10000) then return "Некорректное число запусков." end
   if a.forever and a.count then return "Укажи число запусков или бессрочный повтор." end
   if a.mode=="once" then
@@ -126,8 +128,14 @@ local function tick()
   else j.due=tomorrow(j,now) end
   j.result="unconfirmed"
   save(db)
-  local prompt="Плановый запуск №"..j.runs..". Выполни сейчас один раз. Не создавай расписаний, не повторяй прошлый ответ. Дай только результат для пользователя. Задание: "..j.prompt
-  local ok,r=pcall(jarvis.ask,prompt,{speak=j.speak})
+  -- The selected assistant already speaks its final answer. Older jobs can
+  -- explicitly ask to speak, which used to schedule a second delivery.
+  local kind=j.job_kind or "content"
+  local delivery=j.speak and "Ответ автоматически прозвучит на колонке." or "Ответ останется текстом."
+  local prompt="Плановый запуск №"..j.runs..". Задание на этот запуск:\n"..j.prompt
+    .."\nВыполни сейчас один раз. "..delivery
+    .." Верни сам результат без отчёта о доставке. Не создавай сценарии и отложенные действия."
+  local ok,r=pcall(jarvis.ask,prompt,{speak=j.speak,job_kind=kind})
   j.result=ok and type(r)=="table" and r.ok and "answered" or "failed"
   jarvis.log("jobs "..j.id.." run="..j.runs.." "..j.result)
   save(db)
@@ -146,8 +154,8 @@ return {
    jarvis.log("jobs ready")
  end,
  tools={
-  tool("agent_job_create","По явной просьбе отложить или повторять задание ассистента с новым ответом модели. Например, придумывать шутку каждые 5 минут. В prompt только само действие без расписания. once — delay_minutes или ближайшее at ЧЧ:ММ. interval — interval_minutes, первый запуск через интервал или delay_minutes. daily — at по часам колонки, weekdays 1=Пн…7=Вс. Для повтора укажи count или forever=true при явной просьбе до отмены. По умолчанию озвучивать. Не используй для обычного таймера или напоминания.",
-   {name=str,prompt=str,mode={type="string",enum={"once","interval","daily"}},delay_minutes=minutes,interval_minutes=minutes,at=str,
+  tool("agent_job_create","По явной просьбе отложить или повторять задание ассистента с новым ответом модели. Например, придумывать шутку каждые 5 минут. job_kind: content — сочинить текст, lookup — узнать свежие факты, action — явно запрошенное управление плеером. В prompt укажи результат одного запуска, адресата и формат. Ответ читается автоматически. Не пиши «озвучь», «передай» или время запуска. once — delay_minutes или ближайшее at ЧЧ:ММ. interval — interval_minutes, первый запуск через интервал или delay_minutes. daily — at по часам колонки, weekdays 1=Пн…7=Вс. Для повтора укажи count или forever=true при явной просьбе до отмены. По умолчанию озвучивать. Не используй для обычного таймера или напоминания.",
+   {name=str,prompt=str,job_kind={type="string",enum={"content","lookup","action"}},mode={type="string",enum={"once","interval","daily"}},delay_minutes=minutes,interval_minutes=minutes,at=str,
     weekdays={type="array",items={type="integer",minimum=1,maximum=7}},count={type="integer",minimum=1,maximum=10000},forever={type="boolean"},speak={type="boolean"}},
    {"name","prompt","mode"},create),
   tool("agent_job_list","Задания ассистента, их ID, состояние, запуски, время и результат последней попытки.",{},nil,list),
