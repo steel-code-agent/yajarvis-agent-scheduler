@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check skill permissions
+        run: jq -e '(.permissions | index("tools") != null and index("tools.skills") != null)' plugin.json
       - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
       - run: lua5.4 test.lua
       - run: jq -e '.kind == "lua" and .api == 1 and .id == "agent-scheduler" and .main == "main.lua"' plugin.json
